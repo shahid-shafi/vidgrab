@@ -4,7 +4,9 @@ Local web app to download YouTube, Instagram and Facebook videos (video up to 8K
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python server.py   # http://localhost:8000
+.venv/bin/python server.py   # opens http://localhost:8000
 ```
+
+**Sign-in / age-restricted videos:** open "Video needs sign-in?" on the page. Locally, pick your browser and VidGrab reads its cookies directly; when deployed, upload a `cookies.txt` instead. Cookies are used for that one request and then deleted. Use a spare account.
 
 Keep yt-dlp updated (`.venv/bin/pip install -U yt-dlp`) — sites change often. Only download content you have rights to.

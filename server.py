@@ -5,6 +5,8 @@ import shutil
 import tempfile
 import threading
 import uuid
+import webbrowser
+from contextlib import contextmanager
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
@@ -19,6 +21,11 @@ BITRATES = {"320", "256", "192", "128", "96", "64"}
 VCODECS = {"auto", "h264", "vp9", "av01"}
 CONTAINERS = {"mp4", "mkv", "webm"}
 CODEC_NAMES = {"avc1": "h264", "vp9": "vp9", "vp09": "vp9", "av01": "av01"}
+BROWSERS = {"chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"}
+# Reading browser cookies only makes sense when the server runs on the user's own machine
+LOCAL = os.environ.get("HOST", "127.0.0.1") in ("127.0.0.1", "localhost", "::1")
+COOKIE_DOMAINS = ALLOWED + ("google.com",)  # YouTube sign-in lives on google.com
+MAX_BODY = 1_000_000
 # ponytail: in-memory jobs, lost on restart; temp dirs of never-collected jobs leak until reboot
 JOBS = {}
 
@@ -32,6 +39,41 @@ def allowed(url):
 
 def pick(q, key, allowed, default):
     return q.get(key) if q.get(key) in allowed else default
+
+
+def clean_cookies(text):
+    """Keep only Netscape cookies.txt lines for supported sites, so stray cookies never touch yt-dlp."""
+    keep = []
+    for line in text.splitlines():
+        f = line.split("\t")
+        dom = f[0].removeprefix("#HttpOnly_").lstrip(".").lower()
+        if len(f) == 7 and any(dom == d or dom.endswith("." + d) for d in COOKIE_DOMAINS):
+            keep.append(line)
+    if not keep:
+        raise ValueError("No YouTube/Instagram/Facebook cookies found — export a Netscape-format cookies.txt.")
+    return "# Netscape HTTP Cookie File\n" + "\n".join(keep) + "\n"
+
+
+@contextmanager
+def ydl(opts, q):
+    """YoutubeDL with the request's cookies; the cookie file lives in a private dir deleted on exit."""
+    d = tempfile.mkdtemp(prefix="vidgrab-ck-")  # mode 0700
+    try:
+        browser = q.get("browser")
+        if browser:
+            if not LOCAL:
+                raise ValueError("Reading browser cookies only works when VidGrab runs on your own computer.")
+            if browser not in BROWSERS:
+                raise ValueError("Unsupported browser.")
+            opts["cookiesfrombrowser"] = (browser,)
+        elif q.get("cookies"):
+            f = Path(d, "cookies.txt")
+            f.write_text(clean_cookies(q["cookies"]))
+            opts["cookiefile"] = str(f)  # yt-dlp writes refreshed cookies back here; deleted below
+        with yt_dlp.YoutubeDL(opts) as y:
+            yield y
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def ydl_opts(q, outdir):
@@ -79,30 +121,64 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def host_ok(self):
+        """Blocks DNS-rebinding when local: only localhost names may reach the API."""
+        if not LOCAL:
+            return True
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        return host in ("localhost", "127.0.0.1", "::1")
+
     def do_GET(self):
         u = urlparse(self.path)
         if not u.path.startswith("/api/"):
             return super().do_GET()
+        if not self.host_ok():
+            return self.json(403, {"error": "forbidden"})
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/config":
+            return self.json(200, {"browser_cookies": LOCAL})
         if u.path == "/api/progress":
             job = JOBS.get(q.get("id"))
             return self.json(200, {k: v for k, v in job.items() if k != "file"}) if job else self.json(404, {"error": "unknown job"})
         if u.path == "/api/file":
             return self.send_file(q.get("id"))
+        self.json(404, {"error": "not found"})
+
+    def do_POST(self):
+        """info/download take a JSON body so cookies never land in URLs, logs or history.
+        Requiring application/json forces a CORS preflight, which this server never answers: no cross-site calls."""
+        u = urlparse(self.path)
+        origin = self.headers.get("Origin")
+        if (not self.host_ok() or self.headers.get("Content-Type", "").split(";")[0] != "application/json"
+                or (origin and urlparse(origin).netloc != self.headers.get("Host"))):
+            return self.json(403, {"error": "forbidden"})
+        try:
+            n = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self.json(411, {"error": "length required"})
+        if n > MAX_BODY:
+            return self.json(413, {"error": "Request too large (cookies.txt over 1 MB?)."})
+        try:
+            q = json.loads(self.rfile.read(n))
+            assert isinstance(q, dict) and all(isinstance(v, str) for v in q.values())
+        except (ValueError, AssertionError):
+            return self.json(400, {"error": "bad request"})
         url = q.get("url", "")
         if not allowed(url):
             return self.json(400, {"error": "Only YouTube, Instagram and Facebook links are supported."})
         try:
             if u.path == "/api/info":
-                return self.info(url)
+                return self.info(url, q)
             if u.path == "/api/download":
                 return self.download(url, q)
             self.json(404, {"error": "not found"})
         except yt_dlp.utils.DownloadError as e:
             self.json(422, {"error": str(e).replace("ERROR: ", "")})
+        except ValueError as e:
+            self.json(400, {"error": str(e)})
 
-    def info(self, url):
-        with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True}) as y:
+    def info(self, url, q):
+        with ydl({"quiet": True, "noplaylist": True}, q) as y:
             i = y.extract_info(url, download=False)
         fmts = i.get("formats") or []
         size = lambda f: f and (f.get("filesize") or f.get("filesize_approx"))
@@ -174,7 +250,7 @@ def run_job(job, url, q):
     opts = ydl_opts(q, tmp)
     opts.update(progress_hooks=[hook], postprocessor_hooks=[pp_hook])
     try:
-        with yt_dlp.YoutubeDL(opts) as y:
+        with ydl(opts, q) as y:
             y.download([url])
         job.update(status="done", file=next(Path(tmp).iterdir()))
     except Exception as e:  # noqa: BLE001 - surface any failure to the page
@@ -190,7 +266,13 @@ if __name__ == "__main__":
     o = ydl_opts({"kind": "audio", "afmt": "flac", "abr": "320"}, "/t")["postprocessors"][0]
     assert o == {"key": "FFmpegExtractAudio", "preferredcodec": "flac"}
     assert ydl_opts({"kind": "audio", "afmt": "x;rm", "abr": "9999"}, "/t")["postprocessors"][0]["preferredquality"] == "192"
+    c = clean_cookies(".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tx\n#HttpOnly_.google.com\tTRUE\t/\tTRUE\t0\tS\ty\n"
+                      ".bank.com\tTRUE\t/\tTRUE\t0\tS\tz\n.evilyoutube.com\tTRUE\t/\tTRUE\t0\tS\tz\n")
+    assert "SID" in c and "google" in c and "bank" not in c and "evil" not in c
     port = int(os.environ.get("PORT", 8000))
     host = os.environ.get("HOST", "127.0.0.1")  # Docker sets 0.0.0.0
+    server = ThreadingHTTPServer((host, port), Handler)
     print(f"VidGrab on http://localhost:{port}")
-    ThreadingHTTPServer((host, port), Handler).serve_forever()
+    if LOCAL:
+        webbrowser.open(f"http://localhost:{port}")
+    server.serve_forever()

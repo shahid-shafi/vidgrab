@@ -97,6 +97,11 @@
   #status { margin: 14px 2px 0; color: var(--muted); font-size: 14px; min-height: 0; }
   #status:empty { display: none; }
   #status.err { color: #ff8a9a; }
+  #auth { margin-top: 14px; font-size: 14px; color: var(--muted); }
+  #auth summary { cursor: pointer; width: fit-content; }
+  #auth[open] summary { margin-bottom: 12px; }
+  #auth .file { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #auth a { color: #c4b5fd; }
 
   /* result + options */
   #result { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 240px 1fr; gap: 22px; }
@@ -216,6 +221,22 @@
         </button>
       </form>
       <p id="status" role="status" aria-live="polite"></p>
+      <details id="auth">
+        <summary>Video needs sign-in or age check? Use your cookies</summary>
+        <fieldset class="opt" id="auth-browser" hidden><legend>Read cookies from this computer's browser</legend><div class="chips">
+          <label><input type="radio" name="browser" value="" checked><span>Off</span></label>
+          <label><input type="radio" name="browser" value="chrome"><span>Chrome</span></label>
+          <label><input type="radio" name="browser" value="firefox"><span>Firefox</span></label>
+          <label><input type="radio" name="browser" value="safari"><span>Safari</span></label>
+          <label><input type="radio" name="browser" value="edge"><span>Edge</span></label>
+          <label><input type="radio" name="browser" value="brave"><span>Brave</span></label>
+        </div></fieldset>
+        <fieldset class="opt"><legend><span id="auth-or" hidden>…or </span>Upload cookies.txt</legend>
+          <div class="file"><input type="file" id="cookiefile" accept=".txt,text/plain"><button type="button" class="icon-btn" id="cookieclear" hidden>Remove</button></div>
+        </fieldset>
+        <p class="hint">Sent only with your request, used once, then deleted: never saved or logged. Only YouTube/Google, Instagram and Facebook cookies are used.
+          Use a spare account, since sites can flag accounts used for downloading. <a href="https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp" target="_blank" rel="noopener">How to export cookies.txt</a></p>
+      </details>
 
       <section id="result" hidden>
         <div>
@@ -333,7 +354,29 @@
 <script>
 const $ = id => document.getElementById(id);
 const opts = $('opts');
-let info = null, current = '', kind = 'video';
+let info = null, current = '', kind = 'video', cookieText = '';
+
+// cookies: kept in this tab's memory only, sent in POST bodies (never URLs)
+const auth = () => {
+  const b = document.querySelector('[name=browser]:checked').value;
+  return b ? { browser: b } : cookieText ? { cookies: cookieText } : {};
+};
+const post = async (path, body) => {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...auth() }) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+};
+const needsAuth = m => /sign in|log ?in|cookies|age|private|bot|members/i.test(m || '');
+fetch('/api/config').then(r => r.json()).then(c => { $('auth-browser').hidden = $('auth-or').hidden = !c.browser_cookies; });
+$('cookiefile').onchange = async () => {
+  const f = $('cookiefile').files[0];
+  if (f && f.size > 1e6) { $('cookiefile').value = ''; return status('That file is over 1 MB — export cookies for YouTube only.', true); }
+  cookieText = f ? await f.text() : '';
+  $('cookieclear').hidden = !cookieText;
+};
+$('cookieclear').onclick = () => { $('cookiefile').value = ''; cookieText = ''; $('cookieclear').hidden = true; };
+const fail = m => { status(m || 'Something went wrong.', true); if (needsAuth(m)) $('auth').open = true; };
 
 const status = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
 const val = name => (opts.querySelector(`[name=${name}]:checked`) || {}).value;
@@ -363,12 +406,9 @@ $('lookup').onsubmit = async e => {
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span><span>Fetching…</span>';
   $('result').hidden = true; status('');
   try {
-    const r = await fetch('/api/info?url=' + encodeURIComponent($('url').value));
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error);
-    info = d; current = $('url').value;
+    info = await post('/api/info', { url: $('url').value }); current = $('url').value;
     render();
-  } catch (err) { status(err.message || 'Something went wrong.', true); }
+  } catch (err) { fail(err.message); }
   btn.disabled = false; btn.innerHTML = html;
 };
 
@@ -424,21 +464,16 @@ function update() {
 opts.onchange = update;
 
 function download() {
-  const p = new URLSearchParams({ url: current, kind });
-  if (kind === 'video') {
-    p.set('quality', val('quality')); p.set('container', val('container')); p.set('vcodec', val('vcodec'));
-    if (opts.mute.checked) p.set('mute', '1');
-  } else {
-    p.set('afmt', val('afmt')); p.set('abr', val('abr'));
-  }
+  const p = kind === 'video'
+    ? { url: current, kind, quality: val('quality'), container: val('container'), vcodec: val('vcodec'), ...(opts.mute.checked && { mute: '1' }) }
+    : { url: current, kind, afmt: val('afmt'), abr: val('abr') };
   status('Starting…');
-  fetch('/api/download?' + p).then(r => r.json().then(d => { if (!r.ok) throw new Error(d.error); poll(d.id); }))
-    .catch(err => status(err.message || 'Something went wrong.', true));
+  post('/api/download', p).then(d => poll(d.id)).catch(err => fail(err.message));
 }
 async function poll(id) {
   try {
     const j = await (await fetch('/api/progress?id=' + id)).json();
-    if (j.status === 'error') return status(j.error || 'Download failed.', true);
+    if (j.status === 'error') return fail(j.error || 'Download failed.');
     if (j.status === 'done') { status('Done — saving file…'); location.href = '/api/file?id=' + id; return; }
     if (j.status === 'processing') status('Merging / converting… almost there.');
     else status(`Downloading${j.part > 1 ? ' audio' : ''}… ${j.pct != null ? j.pct + '%' : ''}` +
