@@ -1,5 +1,6 @@
 """VidGrab: tiny local video downloader for YouTube, Instagram, Facebook (yt-dlp backed)."""
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -189,5 +190,7 @@ if __name__ == "__main__":
     o = ydl_opts({"kind": "audio", "afmt": "flac", "abr": "320"}, "/t")["postprocessors"][0]
     assert o == {"key": "FFmpegExtractAudio", "preferredcodec": "flac"}
     assert ydl_opts({"kind": "audio", "afmt": "x;rm", "abr": "9999"}, "/t")["postprocessors"][0]["preferredquality"] == "192"
-    print("VidGrab on http://localhost:8000")
-    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    port = int(os.environ.get("PORT", 8000))
+    host = os.environ.get("HOST", "127.0.0.1")  # Docker sets 0.0.0.0
+    print(f"VidGrab on http://localhost:{port}")
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
