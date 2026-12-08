@@ -1,6 +1,6 @@
 # VidGrab
 
-Local web app to download YouTube, Instagram and Facebook videos (video up to 8K with resolution/fps, codec H.264/VP9/AV1, MP4/MKV/WebM, optional mute; or audio as MP3/M4A/Opus/FLAC/WAV/original at 64–320 kbps). `?url=<link>` prefills and fetches. Backed by [yt-dlp](https://github.com/yt-dlp/yt-dlp); needs `ffmpeg` on PATH.
+Local web app to download YouTube, Instagram and Facebook videos (video up to 8K with resolution/fps, codec H.264/VP9/AV1, MP4/MKV/WebM, optional mute; or audio as MP3/M4A/Opus/FLAC/WAV/original at 64–320 kbps). `?url=<link>` prefills and fetches. Backed by [yt-dlp](https://github.com/yt-dlp/yt-dlp); needs `ffmpeg` on PATH, plus [deno](https://deno.com) for full-speed YouTube downloads.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt

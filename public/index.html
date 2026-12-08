@@ -431,8 +431,20 @@ function download() {
   } else {
     p.set('afmt', val('afmt')); p.set('abr', val('abr'));
   }
-  status('Preparing your file… the download starts automatically once the server has fetched and converted it. Larger files take longer.');
-  location.href = '/api/download?' + p;
+  status('Starting…');
+  fetch('/api/download?' + p).then(r => r.json().then(d => { if (!r.ok) throw new Error(d.error); poll(d.id); }))
+    .catch(err => status(err.message || 'Something went wrong.', true));
+}
+async function poll(id) {
+  try {
+    const j = await (await fetch('/api/progress?id=' + id)).json();
+    if (j.status === 'error') return status(j.error || 'Download failed.', true);
+    if (j.status === 'done') { status('Done — saving file…'); location.href = '/api/file?id=' + id; return; }
+    if (j.status === 'processing') status('Merging / converting… almost there.');
+    else status(`Downloading${j.part > 1 ? ' audio' : ''}… ${j.pct != null ? j.pct + '%' : ''}` +
+      `${j.speed ? ' · ' + mb(j.speed) + '/s' : ''}${j.eta != null ? ' · ' + time(j.eta) + ' left' : ''}`);
+  } catch { status('Lost contact with the server, retrying…'); }
+  setTimeout(() => poll(id), 1000);
 }
 // ?url=… prefills and fetches (handy for bookmarklets)
 const pre = new URLSearchParams(location.search).get('url');

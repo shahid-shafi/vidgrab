@@ -2,6 +2,8 @@
 import json
 import shutil
 import tempfile
+import threading
+import uuid
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
@@ -16,6 +18,8 @@ BITRATES = {"320", "256", "192", "128", "96", "64"}
 VCODECS = {"auto", "h264", "vp9", "av01"}
 CONTAINERS = {"mp4", "mkv", "webm"}
 CODEC_NAMES = {"avc1": "h264", "vp9": "vp9", "vp09": "vp9", "av01": "av01"}
+# ponytail: in-memory jobs, lost on restart; temp dirs of never-collected jobs leak until reboot
+JOBS = {}
 
 
 def allowed(url):
@@ -30,7 +34,8 @@ def pick(q, key, allowed, default):
 
 
 def ydl_opts(q, outdir):
-    opts = {"quiet": True, "noplaylist": True, "outtmpl": f"{outdir}/%(title).80s.%(ext)s"}
+    opts = {"quiet": True, "noplaylist": True, "outtmpl": f"{outdir}/%(title).80s.%(ext)s",
+            "concurrent_fragment_downloads": 8}  # big speedup on fragmented (DASH/livestream) formats
     if q.get("kind") == "audio":
         afmt = pick(q, "afmt", AUDIO_FORMATS, "mp3")
         pp = {"key": "FFmpegExtractAudio", "preferredcodec": afmt}
@@ -78,6 +83,11 @@ class Handler(SimpleHTTPRequestHandler):
         if not u.path.startswith("/api/"):
             return super().do_GET()
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/progress":
+            job = JOBS.get(q.get("id"))
+            return self.json(200, {k: v for k, v in job.items() if k != "file"}) if job else self.json(404, {"error": "unknown job"})
+        if u.path == "/api/file":
+            return self.send_file(q.get("id"))
         url = q.get("url", "")
         if not allowed(url):
             return self.json(400, {"error": "Only YouTube, Instagram and Facebook links are supported."})
@@ -120,12 +130,18 @@ class Handler(SimpleHTTPRequestHandler):
         })
 
     def download(self, url, q):
-        tmp = tempfile.mkdtemp(prefix="vidgrab-")
+        """Start a background download; the page polls /api/progress then fetches /api/file."""
+        jid = uuid.uuid4().hex
+        job = JOBS[jid] = {"status": "downloading", "pct": 0, "speed": None, "eta": None, "part": 1, "error": None}
+        threading.Thread(target=run_job, args=(job, url, q), daemon=True).start()
+        self.json(200, {"id": jid})
+
+    def send_file(self, jid):
+        job = JOBS.get(jid)
+        if not job or job["status"] != "done":
+            return self.json(404, {"error": "file not ready"})
+        f = job["file"]
         try:
-            # ponytail: downloads fully to disk before sending; stream-through if huge files matter
-            with yt_dlp.YoutubeDL(ydl_opts(q, tmp)) as y:
-                y.download([url])
-            f = next(Path(tmp).iterdir())
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(f.stat().st_size))
@@ -134,8 +150,35 @@ class Handler(SimpleHTTPRequestHandler):
             with f.open("rb") as fh:
                 shutil.copyfileobj(fh, self.wfile)
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+            JOBS.pop(jid, None)
+            shutil.rmtree(f.parent, ignore_errors=True)
 
+
+def run_job(job, url, q):
+    tmp = tempfile.mkdtemp(prefix="vidgrab-")
+    seen = set()
+
+    def hook(d):
+        if d["status"] != "downloading":
+            return
+        seen.add(d.get("filename"))
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        job.update(part=len(seen), speed=d.get("speed"), eta=d.get("eta"),
+                   pct=round(100 * d.get("downloaded_bytes", 0) / total, 1) if total else None)
+
+    def pp_hook(d):
+        if d["status"] == "started":
+            job.update(status="processing")
+
+    opts = ydl_opts(q, tmp)
+    opts.update(progress_hooks=[hook], postprocessor_hooks=[pp_hook])
+    try:
+        with yt_dlp.YoutubeDL(opts) as y:
+            y.download([url])
+        job.update(status="done", file=next(Path(tmp).iterdir()))
+    except Exception as e:  # noqa: BLE001 - surface any failure to the page
+        job.update(status="error", error=str(e).replace("ERROR: ", ""))
+        shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == "__main__":
     assert allowed("https://www.youtube.com/watch?v=x") and allowed("https://youtu.be/x")
