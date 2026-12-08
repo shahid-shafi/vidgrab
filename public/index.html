@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VidGrab: Download Videos & Audio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0b1e; --panel: #14143099; --line: #ffffff1a; --line2: #8b7bff40;
+    --text: #f4f3ff; --muted: #a9a8c6; --violet: #8b5cf6; --violet2: #a78bfa; --pink: #c084fc;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0; font-family: Figtree, system-ui, sans-serif; color: var(--text); line-height: 1.5;
+    background:
+      radial-gradient(1200px 600px at 50% -10%, #2a1b5e 0%, transparent 60%),
+      radial-gradient(800px 500px at 100% 0%, #3b1a5a55 0%, transparent 60%),
+      var(--bg);
+    min-height: 100vh; overflow-x: hidden;
+  }
+  button, input { font: inherit; color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; position: relative; }
+  svg { flex-shrink: 0; }
+
+  /* hero */
+  .hero { position: relative; padding: 56px 0 40px; text-align: center; }
+  .hero::before {
+    content: ""; position: absolute; inset: -400px -200px auto; height: 1100px; z-index: -1;
+    border-radius: 50%; border: 1.5px solid #8b5cf650;
+    box-shadow: 0 0 80px #8b5cf640, inset 0 0 80px #8b5cf620;
+    mask: linear-gradient(to bottom, #000 40%, transparent 75%);
+  }
+  .pill {
+    display: inline-flex; gap: 10px; align-items: center; padding: 5px 16px; border-radius: 999px;
+    border: 1px solid var(--line2); background: #1c1840aa; color: #d9d2ff; font-size: 13px; font-weight: 500;
+  }
+  .pill i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+  h1 { font-size: clamp(28px, 4.2vw, 46px); line-height: 1.15; margin: 18px 0 10px; font-weight: 800; letter-spacing: -.02em; }
+  .grad { background: linear-gradient(90deg, #a78bfa, #c084fc 60%, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: #cfcde6; font-size: clamp(15px, 1.3vw, 17px); margin: 0 0 30px; }
+
+  .float {
+    position: absolute; width: 88px; height: 88px; border-radius: 22px; display: grid; place-items: center;
+    background: linear-gradient(145deg, #23224a, #15152f); border: 1px solid var(--line);
+    box-shadow: 0 20px 50px #0008, inset 0 1px 0 #ffffff14; animation: bob 6s ease-in-out infinite;
+  }
+  .float.yt { left: max(16px, calc(50% - 700px)); top: 40px; transform: rotate(-12deg); }
+  .float.ig { left: max(0px, calc(50% - 730px)); top: 210px; width: 76px; height: 76px; transform: rotate(-10deg); animation-delay: -2s; }
+  .float.fb { right: max(16px, calc(50% - 700px)); top: 100px; transform: rotate(12deg); animation-delay: -4s; }
+  @keyframes bob { 50% { translate: 0 -10px; } }
+  @media (max-width: 1340px) { .float { display: none; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+  /* main card */
+  .card {
+    max-width: 860px; margin: 0 auto; padding: 20px 22px 22px; text-align: left;
+    background: linear-gradient(180deg, #1a1838cc, #12122acc); backdrop-filter: blur(12px);
+    border: 1px solid var(--line2); border-radius: 22px; box-shadow: 0 30px 80px #0007, 0 0 0 1px #ffffff08 inset;
+  }
+  .tabs { display: inline-flex; background: #ffffff0a; border-radius: 12px; padding: 0; margin-bottom: 18px; }
+  .tabs button {
+    display: flex; align-items: center; gap: 10px; padding: 9px 34px; border-radius: 10px; border: 1px solid transparent;
+    background: none; cursor: pointer; font-size: 15px; font-weight: 500; color: #dcdaf2;
+  }
+  .tabs button[aria-selected=true] { background: linear-gradient(180deg, #4c3aa8, #3a2c86); border-color: #8b7bff; color: #fff; }
+  .row { display: flex; gap: 14px; }
+  .field {
+    flex: 1; display: flex; align-items: center; gap: 12px; padding: 0 10px 0 16px; height: 52px;
+    border: 1px solid #ffffff30; border-radius: 14px; background: #0c0c20aa; transition: border-color .15s, box-shadow .15s;
+  }
+  .field:focus-within { border-color: var(--violet2); box-shadow: 0 0 0 4px #8b5cf630; }
+  .field input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none; font-size: 15px; }
+  .field input::placeholder { color: #a6a4c2; }
+  .icon-btn { background: none; border: 0; padding: 8px; border-radius: 8px; cursor: pointer; color: #e2e0f5; display: grid; }
+  .icon-btn:hover { background: #ffffff12; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 26px;
+    border: 0; border-radius: 12px; cursor: pointer; font-size: 15px; font-weight: 600; color: #fff;
+    background: linear-gradient(180deg, #8b5cf6, #6d3fe0); box-shadow: 0 10px 30px #7c3aed55, inset 0 1px 0 #ffffff30;
+    transition: transform .1s, filter .15s; text-decoration: none; white-space: nowrap;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .6; cursor: wait; }
+  .spin { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid #fff5; border-top-color: #fff; animation: r .7s linear infinite; }
+  @keyframes r { to { rotate: 360deg; } }
+  @media (max-width: 640px) {
+    .row { flex-direction: column; gap: 12px; } .btn { width: 100%; }
+    .card { padding: 18px; } .tabs { display: flex; } .tabs button { flex: 1; justify-content: center; padding-inline: 12px; }
+  }
+
+  #status { margin: 14px 2px 0; color: var(--muted); font-size: 14px; min-height: 0; }
+  #status:empty { display: none; }
+  #status.err { color: #ff8a9a; }
+
+  /* result + options */
+  #result { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 240px 1fr; gap: 22px; }
+  #result[hidden] { display: none; }
+  @media (max-width: 800px) { #result { grid-template-columns: 1fr; } }
+  .thumb { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 16/9; background: #0006; border: 1px solid var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .dur { position: absolute; right: 8px; bottom: 8px; background: #000c; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+  .vtitle { font-size: 15px; font-weight: 700; margin: 14px 0 4px; line-height: 1.35; }
+  .vmeta { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .link { color: var(--violet2); font-size: 13px; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+  .link:hover { text-decoration: underline; }
+
+  .opt { margin-bottom: 16px; border: 0; padding: 0; min-width: 0; }
+  .opt legend { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 8px; padding: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips label { position: relative; }
+  .chips input { position: absolute; opacity: 0; pointer-events: none; }
+  .chips span {
+    display: flex; flex-direction: column; align-items: center; min-width: 62px; padding: 6px 11px; border-radius: 8px; cursor: pointer;
+    border: 1px solid #ffffff22; background: #ffffff08; font-weight: 600; font-size: 13px; line-height: 1.2; transition: .12s;
+  }
+  .chips small { font-weight: 500; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .chips b { font-size: 9px; padding: 1px 4px; border-radius: 4px; background: #8b5cf6; color: #fff; margin-left: 4px; vertical-align: 2px; }
+  .chips span:hover { border-color: #ffffff44; background: #ffffff10; }
+  .chips input:checked + span { border-color: var(--violet2); background: #8b5cf633; box-shadow: 0 0 0 1px var(--violet2) inset; }
+  .chips input:checked + span small { color: #d9d2ff; }
+  .chips input:focus-visible + span { outline: 2px solid var(--violet2); outline-offset: 2px; }
+  .chips input:disabled + span { opacity: .35; cursor: not-allowed; }
+  .opts-grid { display: grid; grid-template-columns: auto 1fr; gap: 0 28px; }
+  @media (max-width: 560px) { .opts-grid { grid-template-columns: 1fr; } }
+  .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: #dcdaf2; }
+  .switch input { appearance: none; width: 36px; height: 20px; border-radius: 99px; background: #ffffff22; position: relative; cursor: pointer; transition: .15s; margin: 0; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: .15s; }
+  .switch input:checked { background: var(--violet); }
+  .switch input:checked::after { left: 19px; }
+  .switch input:focus-visible { outline: 2px solid var(--violet2); outline-offset: 2px; }
+  .dlbar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 6px; }
+  .dlbar .btn { height: 46px; }
+  .est { color: var(--muted); font-size: 13px; }
+  .est strong { color: var(--text); }
+  .hint { color: var(--muted); font-size: 12px; margin: -8px 0 16px; }
+
+  /* platforms */
+  .platforms { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px 22px; margin: 22px 0 36px; font-size: 14px; }
+  .platforms strong { font-weight: 600; }
+  .platforms span { display: inline-flex; align-items: center; gap: 8px; color: #e6e4f7; }
+  .platforms span + span { padding-left: 22px; border-left: 1px solid var(--line); }
+
+  /* features */
+  .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; padding-bottom: 36px; }
+  @media (max-width: 1000px) { .features { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .features { grid-template-columns: 1fr; } }
+  .feature { padding: 20px 22px; border-radius: var(--radius); border: 1px solid #ffffff22; background: linear-gradient(180deg, #1a1838aa, #12122a88); text-align: left; }
+  .feature svg { color: var(--violet2); }
+  .feature h3 { margin: 10px 0 4px; font-size: 17px; font-weight: 700; }
+  .feature p { margin: 0; color: #cfcde6; font-size: 14px; }
+
+  /* steps */
+  .how { border-top: 1px solid #ffffff10; background: #0a0a1a; padding: 26px 0 48px; text-align: center; }
+  .how h2 { font-size: clamp(24px, 2.6vw, 30px); margin: 14px 0 30px; font-weight: 800; }
+  .steps { display: flex; align-items: center; justify-content: center; gap: 24px; text-align: left; }
+  .step { display: flex; align-items: center; gap: 16px; max-width: 290px; }
+  .step .ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: #e9e3ff;
+    background: radial-gradient(circle at 30% 30%, #5b3fb0, #2c2063); border: 1px solid #8b7bff66; box-shadow: 0 0 40px #7c3aed40; }
+  .step h3 { margin: 0 0 4px; font-size: 17px; }
+  .step p { margin: 0; color: #cfcde6; font-size: 14px; }
+  .chev { color: #cfcde6; }
+  @media (max-width: 900px) { .steps { flex-direction: column; align-items: flex-start; width: fit-content; margin: 0 auto; } .chev { display: none; } }
+  footer { text-align: center; color: #77769a; font-size: 13px; padding: 0 24px 30px; background: #0a0a1a; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="yt" viewBox="0 0 48 48"><rect x="2" y="8" width="44" height="32" rx="10" fill="#ff1f1f"/><path d="M20 17v14l12-7z" fill="#fff"/></symbol>
+  <symbol id="ig" viewBox="0 0 48 48">
+    <defs><radialGradient id="igg" cx="30%" cy="107%" r="150%"><stop offset="0" stop-color="#fdf497"/><stop offset=".1" stop-color="#fdf497"/><stop offset=".5" stop-color="#fd5949"/><stop offset=".68" stop-color="#d6249f"/><stop offset="1" stop-color="#285aeb"/></radialGradient></defs>
+    <rect x="3" y="3" width="42" height="42" rx="12" fill="url(#igg)"/><rect x="12" y="12" width="24" height="24" rx="7" fill="none" stroke="#fff" stroke-width="3"/><circle cx="24" cy="24" r="5.5" fill="none" stroke="#fff" stroke-width="3"/><circle cx="31" cy="17" r="1.8" fill="#fff"/>
+  </symbol>
+  <symbol id="fb" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#1877f2"/><path d="M26.5 46V30h5.2l.8-6.2h-6v-4c0-1.8.5-3 3-3h3.2v-5.5c-.6-.1-2.5-.2-4.6-.2-4.6 0-7.7 2.8-7.7 7.9v4.8h-5.2V30h5.2v16z" fill="#fff"/></symbol>
+</svg>
+
+<header class="hero">
+    <div class="float yt" aria-hidden="true"><svg width="56" height="56"><use href="#yt"/></svg></div>
+    <div class="float ig" aria-hidden="true"><svg width="48" height="48"><use href="#ig"/></svg></div>
+    <div class="float fb" aria-hidden="true"><svg width="56" height="56"><use href="#fb"/></svg></div>
+  <div class="wrap">
+
+    <span class="pill">Free <i></i> Fast <i></i> No Watermark</span>
+    <h1>Download Videos &amp; Audio<br>from <span class="grad">YouTube, Instagram &amp; Facebook</span></h1>
+    <p class="lead">Paste a video link, choose your format and quality, and download in seconds.</p>
+
+    <main class="card">
+      <div class="tabs" role="tablist" aria-label="Download type">
+        <button role="tab" aria-selected="true" data-kind="video">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10.5 6-3.5v10l-6-3.5"/></svg>Video
+        </button>
+        <button role="tab" aria-selected="false" data-kind="audio">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Audio
+        </button>
+      </div>
+
+      <form id="lookup" class="row">
+        <label class="field">
+          <svg width="19" height="19" viewBox="0 0 22 22" fill="none" stroke="#a6a4c2" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.3-3.3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M12 8a4.5 4.5 0 0 0-6.4 0l-3.3 3.3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
+          <span class="sr">Video link</span>
+          <input id="url" type="url" required placeholder="Paste YouTube, Instagram or Facebook video link…" autocomplete="off">
+          <button type="button" class="icon-btn" id="paste" title="Paste from clipboard" aria-label="Paste from clipboard">
+            <svg width="19" height="19" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 2.5h6V6H9z"/></svg>
+          </button>
+        </label>
+        <button class="btn" id="go">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>
+          <span>Download</span>
+        </button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+
+      <section id="result" hidden>
+        <div>
+          <div class="thumb"><img id="thumb" alt=""><span class="dur" id="dur" hidden></span></div>
+          <p class="vtitle" id="vtitle"></p>
+          <p class="vmeta" id="vmeta"></p>
+          <a class="link" id="thumbdl" target="_blank" rel="noopener">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="m2 11 4-4 3 3 2-2 3 3"/></svg>Open thumbnail
+          </a>
+        </div>
+
+        <form id="opts">
+          <div id="video-opts">
+            <fieldset class="opt"><legend>Resolution</legend><div class="chips" id="q"></div></fieldset>
+            <div class="opts-grid">
+              <fieldset class="opt"><legend>Format</legend><div class="chips">
+                <label><input type="radio" name="container" value="mp4" checked><span>MP4<small>Most compatible</small></span></label>
+                <label><input type="radio" name="container" value="mkv"><span>MKV<small>Any codec</small></span></label>
+                <label><input type="radio" name="container" value="webm"><span>WebM<small>Open format</small></span></label>
+              </div></fieldset>
+              <fieldset class="opt"><legend>Video codec</legend><div class="chips" id="codecs">
+                <label><input type="radio" name="vcodec" value="auto" checked><span>Auto<small>Best quality</small></span></label>
+                <label><input type="radio" name="vcodec" value="h264"><span>H.264<small>Plays anywhere</small></span></label>
+                <label><input type="radio" name="vcodec" value="vp9"><span>VP9<small>Smaller</small></span></label>
+                <label><input type="radio" name="vcodec" value="av01"><span>AV1<small>Smallest</small></span></label>
+              </div></fieldset>
+            </div>
+            <p class="hint" id="codec-hint" hidden></p>
+            <fieldset class="opt"><label class="switch"><input type="checkbox" name="mute" value="1"> Remove audio (video only)</label></fieldset>
+          </div>
+
+          <div id="audio-opts" hidden>
+            <fieldset class="opt"><legend>Audio format</legend><div class="chips">
+              <label><input type="radio" name="afmt" value="mp3" checked><span>MP3<small>Universal</small></span></label>
+              <label><input type="radio" name="afmt" value="m4a"><span>M4A<small>AAC · Apple</small></span></label>
+              <label><input type="radio" name="afmt" value="opus"><span>Opus<small>Efficient</small></span></label>
+              <label><input type="radio" name="afmt" value="flac"><span>FLAC<small>Lossless</small></span></label>
+              <label><input type="radio" name="afmt" value="wav"><span>WAV<small>Uncompressed</small></span></label>
+              <label><input type="radio" name="afmt" value="best"><span>Original<small>No re-encode</small></span></label>
+            </div></fieldset>
+            <fieldset class="opt" id="abr-opt"><legend>Bitrate</legend><div class="chips">
+              <label><input type="radio" name="abr" value="320"><span>320<small>kbps · Best</small></span></label>
+              <label><input type="radio" name="abr" value="256"><span>256<small>kbps · High</small></span></label>
+              <label><input type="radio" name="abr" value="192" checked><span>192<small>kbps · Good</small></span></label>
+              <label><input type="radio" name="abr" value="128"><span>128<small>kbps · Standard</small></span></label>
+              <label><input type="radio" name="abr" value="96"><span>96<small>kbps · Small</small></span></label>
+              <label><input type="radio" name="abr" value="64"><span>64<small>kbps · Voice</small></span></label>
+            </div></fieldset>
+            <p class="hint" id="abr-hint">Bitrates above the source (usually ~128–160 kbps) make bigger files that don't sound better.</p>
+          </div>
+
+          <div class="dlbar">
+            <button class="btn" id="dl">
+              <svg width="19" height="19" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>
+              <span id="dl-label">Download</span>
+            </button>
+            <span class="est" id="est"></span>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <div class="platforms">
+      <strong>Supported Platforms</strong>
+      <span><svg width="24" height="24"><use href="#yt"/></svg>YouTube</span>
+      <span><svg width="24" height="24"><use href="#ig"/></svg>Instagram</span>
+      <span><svg width="24" height="24"><use href="#fb"/></svg>Facebook</span>
+    </div>
+
+    <section class="features">
+      <div class="feature">
+        <svg width="28" height="28" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M19 3 6 19h10l-2 12L27 15H17z"/></svg>
+        <h3>Fast &amp; Reliable</h3><p>Download videos in seconds with high speed servers.</p>
+      </div>
+      <div class="feature">
+        <svg width="46" height="29" viewBox="0 0 54 34" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="50" height="26" rx="5"/><text x="27" y="23" text-anchor="middle" fill="currentColor" stroke="none" font-size="15" font-weight="800" font-family="Figtree, sans-serif">HD</text></svg>
+        <h3>Multiple Quality Options</h3><p>Choose from various video resolutions and audio bitrates.</p>
+      </div>
+      <div class="feature">
+        <svg width="40" height="28" viewBox="0 0 48 34" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M24 17c-4-5-7-8-11-8a8 8 0 0 0 0 16c4 0 7-3 11-8s7-8 11-8a8 8 0 0 1 0 16c-4 0-7-3-11-8z"/></svg>
+        <h3>Video or Audio</h3><p>Download full videos or extract audio (MP3) only.</p>
+      </div>
+      <div class="feature">
+        <svg width="28" height="28" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 3 5 8v8c0 7.5 5 12.5 12 15 7-2.5 12-7.5 12-15V8z"/><path d="m12 17 4 4 7-8"/></svg>
+        <h3>Safe &amp; Private</h3><p>No signup required. Your links are never stored.</p>
+      </div>
+    </section>
+  </div>
+</header>
+
+<section class="how">
+  <div class="wrap">
+    <span class="pill">How It Works</span>
+    <h2>Download in <span class="grad">3 Simple Steps</span></h2>
+    <div class="steps">
+      <div class="step">
+        <div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.3-3.3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.3 3.3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg></div>
+        <div><h3>1. Paste Link</h3><p>Copy and paste the video link from YouTube, Instagram or Facebook.</p></div>
+      </div>
+      <svg class="chev" width="20" height="32" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 6 10 10L5 26"/></svg>
+      <div class="step">
+        <div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#3a2a7a"/><circle cx="15" cy="12" r="2" fill="#3a2a7a"/><circle cx="8" cy="18" r="2" fill="#3a2a7a"/></svg></div>
+        <div><h3>2. Choose Format</h3><p>Select video or audio and pick your preferred quality.</p></div>
+      </div>
+      <svg class="chev" width="20" height="32" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 6 10 10L5 26"/></svg>
+      <div class="step">
+        <div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></div>
+        <div><h3>3. Download</h3><p>Click download and get your file instantly.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+<footer>Only download content you own or have permission to use.</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const opts = $('opts');
+let info = null, current = '', kind = 'video';
+
+const status = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
+const val = name => (opts.querySelector(`[name=${name}]:checked`) || {}).value;
+const mb = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.max(.1, b / 1e6).toFixed(b < 1e7 ? 1 : 0) + ' MB';
+const time = s => { s = Math.round(s); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0, ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`; };
+const label = h => h >= 4320 ? '8K' : h >= 2160 ? '4K' : h >= 1440 ? '2K' : h >= 720 ? 'HD' : '';
+
+// tabs
+document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => {
+  kind = t.dataset.kind;
+  document.querySelectorAll('[role=tab]').forEach(x => x.setAttribute('aria-selected', x === t));
+  $('video-opts').hidden = kind !== 'video';
+  $('audio-opts').hidden = kind !== 'audio';
+  update();
+});
+
+$('paste').onclick = async () => {
+  try { $('url').value = (await navigator.clipboard.readText()).trim(); $('url').focus(); }
+  catch { status('Clipboard access was blocked — paste with Ctrl/⌘+V.', true); }
+};
+
+$('lookup').onsubmit = async e => {
+  e.preventDefault();
+  if (info && $('url').value === current) return download();
+  const btn = $('go'), html = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span><span>Fetching…</span>';
+  $('result').hidden = true; status('');
+  try {
+    const r = await fetch('/api/info?url=' + encodeURIComponent($('url').value));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    info = d; current = $('url').value;
+    render();
+  } catch (err) { status(err.message || 'Something went wrong.', true); }
+  btn.disabled = false; btn.innerHTML = html;
+};
+
+function render() {
+  $('thumb').src = info.thumbnail || '';
+  $('thumbdl').href = info.thumbnail || '#';
+  $('thumbdl').hidden = !info.thumbnail;
+  $('vtitle').textContent = info.title || 'Untitled';
+  $('vmeta').textContent = [info.site, info.uploader].filter(Boolean).join(' · ');
+  $('dur').hidden = !info.duration; $('dur').textContent = info.duration ? time(info.duration) : '';
+
+  const best = info.qualities[0];
+  $('q').innerHTML = `<label><input type="radio" name="quality" value="best" checked><span>Best<small>${best ? best.height + 'p' : 'auto'}</small></span></label>` +
+    info.qualities.map(q => `<label><input type="radio" name="quality" value="${q.height}"><span>${q.height}p${label(q.height) ? `<b>${label(q.height)}</b>` : ''}` +
+      `<small>${q.fps > 30 ? q.fps + 'fps' : ''}${q.fps > 30 && q.size ? ' · ' : ''}${q.size ? '~' + mb(q.size + (info.audio_size || 0)) : ''}</small></span></label>`).join('');
+
+  // only offer codecs the site actually has
+  const have = info.codecs || [];
+  opts.querySelectorAll('[name=vcodec]').forEach(i => i.disabled = i.value !== 'auto' && !have.includes(i.value));
+  if (val('vcodec') === undefined || opts.querySelector('[name=vcodec]:checked').disabled) opts.querySelector('[name=vcodec][value=auto]').checked = true;
+
+  $('result').hidden = false;
+  update();
+  $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function update() {
+  if (!info) return;
+  const container = val('container'), codec = val('vcodec');
+  // WebM can't hold H.264
+  const h264 = opts.querySelector('[name=vcodec][value=h264]');
+  if (container === 'webm' && codec === 'h264') opts.querySelector('[name=vcodec][value=auto]').checked = true;
+  h264.disabled = container === 'webm' || !(info.codecs || []).includes('h264');
+  $('codec-hint').hidden = container !== 'webm';
+  $('codec-hint').textContent = 'WebM uses VP9/AV1 — choose MP4 for H.264 playback on older devices.';
+
+  const afmt = val('afmt'), lossy = ['mp3', 'm4a', 'opus'].includes(afmt);
+  $('abr-opt').hidden = $('abr-hint').hidden = !lossy;
+
+  let size = 0, text;
+  if (kind === 'video') {
+    const q = val('quality'), row = q === 'best' ? info.qualities[0] : info.qualities.find(x => String(x.height) === q);
+    size = row && row.size ? row.size + (opts.mute.checked ? 0 : info.audio_size || 0) : 0;
+    text = `${container.toUpperCase()}${row ? ' · ' + row.height + 'p' : ''}`;
+  } else {
+    const kbps = lossy ? +val('abr') : afmt === 'wav' ? 1411 : afmt === 'flac' ? 900 : 0;
+    size = kbps ? kbps * 125 * (info.duration || 0) : info.audio_size || 0;
+    text = afmt === 'best' ? 'Original audio' : afmt.toUpperCase() + (lossy ? ` · ${val('abr')} kbps` : '');
+  }
+  $('dl-label').textContent = 'Download ' + text;
+  $('est').innerHTML = size ? `Estimated size <strong>~${mb(size)}</strong>` : '';
+}
+opts.onchange = update;
+
+function download() {
+  const p = new URLSearchParams({ url: current, kind });
+  if (kind === 'video') {
+    p.set('quality', val('quality')); p.set('container', val('container')); p.set('vcodec', val('vcodec'));
+    if (opts.mute.checked) p.set('mute', '1');
+  } else {
+    p.set('afmt', val('afmt')); p.set('abr', val('abr'));
+  }
+  status('Preparing your file… the download starts automatically once the server has fetched and converted it. Larger files take longer.');
+  location.href = '/api/download?' + p;
+}
+// ?url=… prefills and fetches (handy for bookmarklets)
+const pre = new URLSearchParams(location.search).get('url');
+if (pre) { $('url').value = pre; $('lookup').requestSubmit(); }
+opts.onsubmit = e => { e.preventDefault(); download(); };
+</script>
+</body>
+</html>
